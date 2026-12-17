@@ -1,13 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { Wifi, WifiOff, Clock, CheckCircle, RefreshCw, BookOpen, FileText, Sun, Moon, User, AlertTriangle, Trash2 } from 'lucide-react'
+import { Menu, BookOpenCheck, Wifi, WifiOff, RefreshCw, BookOpen, FolderCheck, Sun, Moon, AlertTriangle, Trash2, CalendarClock, CheckCircle2, Camera, Megaphone, ChevronRight, Clock } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { AttendanceAction, ACTION_FIELD, AttendanceQueueItem, FileQueueItem } from '../lib/db'
 import { manilaDate } from '../lib/constants'
+import { cachedSettings, loadSettings, to12h } from '../lib/settings'
+import { groupByMonth } from '../lib/dtr'
 import {
   queueAttendance, getQueuedForDate, getQueueCounts, syncAll, retryFailed,
   discardAttendanceItem, discardFileItem, SYNC_EVENT,
 } from '../lib/sync'
+import { Banner, Card, ProgressBar, Screen, Spinner } from '../components/ui'
 
 type DayRecord = Partial<Record<'morning_in' | 'morning_out' | 'afternoon_in' | 'afternoon_out', string | null>>
 type FailedItem = AttendanceQueueItem | FileQueueItem
@@ -29,13 +32,15 @@ const formatTime = (t?: string | null) => {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${suffix}`
 }
 
-export default function StudentDashboard({ onOpenDiary, onOpenRequirements, onOpenProfile }: { onOpenDiary: () => void; onOpenRequirements: () => void; onOpenProfile: () => void }) {
+export default function StudentDashboard({ onNavigate }: { onNavigate: (tab: string) => void }) {
   const { user, logout } = useAuth()
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [time, setTime] = useState(new Date())
   const [pendingCount, setPendingCount] = useState(0)
   const [failedItems, setFailedItems] = useState<FailedItem[]>([])
   const [isSyncing, setIsSyncing] = useState(false)
+  const [renderedHours, setRenderedHours] = useState<number | null>(null)
+  const [settings, setSettings] = useState(cachedSettings())
   const [announcement, setAnnouncement] = useState<{ title: string; body: string } | null>(null)
 
   // Ang record ngayong araw = galing server + mga naka-queue pa sa device
@@ -50,6 +55,7 @@ export default function StudentDashboard({ onOpenDiary, onOpenRequirements, onOp
   const [isSaving, setIsSaving] = useState(false)
 
   const today = manilaDate(time)
+  useEffect(() => { loadSettings().then(setSettings) }, [])
 
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 1000)
@@ -89,6 +95,10 @@ export default function StudentDashboard({ onOpenDiary, onOpenRequirements, onOp
       .eq('date', date)
       .maybeSingle()
     setServerRecord(data ?? null)
+
+    const { data: all } = await supabase.from('attendance').select('date, morning_in, morning_out, afternoon_in, afternoon_out').eq('lrn', user.id)
+    const st = await loadSettings()
+    setRenderedHours(groupByMonth(all ?? [], st).reduce((t, m) => t + m.totalWorkedMin, 0) / 60)
 
     const { data: annData } = await supabase.from('announcements').select('title, body').order('created_at', { ascending: false }).limit(1)
     setAnnouncement(annData && annData.length > 0 ? annData[0] : null)
@@ -179,130 +189,137 @@ export default function StudentDashboard({ onOpenDiary, onOpenRequirements, onOp
 
   const isQueued = (field: keyof DayRecord) => !serverRecord?.[field] && !!queuedRecord[field]
 
+  const firstName = user?.name.split(' ')[0] || ''
+  const nextLabel = currentState === 'COMPLETED' ? '' : ACTION_LABEL[currentState]
+  const NEXT_STYLE: Record<AttendanceAction, { icon: JSX.Element; cls: string }> = {
+    MORNING_IN: { icon: <Sun size={26} />, cls: 'bg-primary hover:bg-primary-700' },
+    MORNING_OUT: { icon: <Sun size={26} />, cls: 'bg-amber-500 hover:bg-amber-700' },
+    AFTERNOON_IN: { icon: <Moon size={26} />, cls: 'bg-primary hover:bg-primary-700' },
+    AFTERNOON_OUT: { icon: <Moon size={26} />, cls: 'bg-ink hover:bg-black' },
+  }
+  const hoursPct = renderedHours === null ? 0 : (renderedHours / settings.required_hours) * 100
+
   return (
-    <div className="min-h-screen pb-20">
-      <div className="glass-panel p-4 sticky top-0 z-10 flex justify-between items-center">
-        <div>
-          <h1 className="font-bold text-gray-800 text-lg">Hello, {user?.name.split(' ')[0]}!</h1>
-          <p className="text-xs text-gray-500 font-medium">{user?.section}</p>
+    <Screen
+      title={`Hi, ${firstName}!`}
+      subtitle={user?.section}
+      right={<div className="flex items-center gap-1"><span className={`chip ${isOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}{isOnline ? 'Online' : 'Offline'}</span><button onClick={() => onNavigate('more')} aria-label="More" className="md:hidden w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-ink-soft hover:bg-black/5"><Menu size={20} /></button></div>}
+    >
+      {!isOnline && <Banner tone="warn">Offline ka. Puwede ka pa ring mag-time in/out; kusang ipapadala kapag may internet na.</Banner>}
+      {isSyncing && <Banner tone="info"><span className="inline-flex items-center gap-2"><Spinner size={14} /> Nagsi-sync...</span></Banner>}
+
+      {/* ORAS AT TIME IN/OUT */}
+      <Card padded={false} className="overflow-hidden">
+        <div className="bg-primary text-white px-5 pt-5 pb-6">
+          <p className="text-white/70 text-sm font-medium">{time.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'Asia/Manila' })}</p>
+          <p className="text-5xl font-extrabold tracking-tight mt-1 tabular-nums">
+            {time.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })}
+          </p>
+          <p className="text-white/70 text-xs mt-2">Official hours: {to12h(settings.am_in)}–{to12h(settings.am_out)}, {to12h(settings.pm_in)}–{to12h(settings.pm_out)}</p>
         </div>
-        <div className={`flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-full ${isOnline ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-          {isOnline ? <Wifi size={14} /> : <WifiOff size={14} />}
-          {isOnline ? 'Online' : 'Offline'}
-        </div>
-      </div>
 
-      <div className="p-4 max-w-md mx-auto space-y-4 mt-2">
-        {announcement && (
-          <div className="glass-card p-4 rounded-2xl text-blue-800 text-sm border-l-4 border-l-blue-500">
-            <h3 className="font-bold mb-1 flex items-center gap-1">📢 {announcement.title}</h3>
-            <p className="text-blue-900/80 whitespace-pre-wrap">{announcement.body}</p>
-          </div>
-        )}
-
-        {!isOnline && <div className="bg-red-50/80 backdrop-blur-md text-red-700 p-3 rounded-2xl text-sm text-center border border-red-100 font-medium">Offline ka ngayon. Puwede ka pa ring mag-time in/out — kusang ipapadala kapag may internet na.</div>}
-        {isSyncing && <div className="bg-blue-50/80 backdrop-blur-md text-blue-700 p-3 rounded-2xl text-sm flex items-center justify-center gap-2 border border-blue-100 font-medium"><RefreshCw className="animate-spin" size={16} /> Nag-sa-sync...</div>}
-
-        <div className="glass-card p-6 rounded-3xl text-center">
-          <div className="text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600 tracking-tight mb-1">
-            {time.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Manila' })}
-          </div>
-          <div className="text-sm text-gray-500 mb-6 font-medium">{time.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'Asia/Manila' })}</div>
-
+        <div className="p-4 sm:p-5 space-y-4">
           {isCameraOpen ? (
             <div className="space-y-3">
-              <div className="relative rounded-2xl overflow-hidden bg-black aspect-square w-full max-w-[280px] mx-auto shadow-lg">
-                <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-                <div className="absolute top-2 left-2 bg-black/50 backdrop-blur-md text-white text-xs px-2 py-1 rounded-md font-medium">{ACTION_LABEL[cameraMode]}</div>
+              <div className="relative rounded-2xl overflow-hidden bg-black aspect-square w-full max-w-[320px] mx-auto">
+                <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover -scale-x-100" />
+                <span className="absolute top-2 left-2 chip bg-black/60 text-white">{ACTION_LABEL[cameraMode]}</span>
               </div>
-              <div className="flex gap-2">
-                <button onClick={stopCamera} className="flex-1 py-3 rounded-xl bg-gray-200/80 text-gray-700 font-bold hover:bg-gray-300/80 transition-colors">Cancel</button>
-                <button onClick={captureImage} disabled={isSaving} className="flex-1 py-3 rounded-xl bg-blue-600 text-white font-bold shadow-lg shadow-blue-200 hover:bg-blue-700 transition-colors disabled:opacity-50">Capture</button>
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={stopCamera} className="btn-secondary min-h-[52px]">Cancel</button>
+                <button onClick={captureImage} disabled={isSaving} className="btn-primary min-h-[52px]"><Camera size={18} /> Capture</button>
               </div>
+            </div>
+          ) : currentState === 'COMPLETED' ? (
+            <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 text-emerald-800 px-4 py-4">
+              <CheckCircle2 size={28} className="shrink-0" />
+              <div><p className="font-bold">Kumpleto na ngayong araw</p><p className="text-sm text-emerald-700">Huwag kalimutang isulat ang diary mo.</p></div>
             </div>
           ) : (
-            <div className="space-y-3">
-              {currentState === 'MORNING_IN' && <button onClick={() => startCamera('MORNING_IN')} className="glass-button-primary w-full py-4 rounded-2xl flex flex-col items-center justify-center gap-2 text-white"><Sun size={28} /><span className="font-bold text-lg">Morning Time In</span></button>}
-              {currentState === 'MORNING_OUT' && <button onClick={() => startCamera('MORNING_OUT')} className="w-full py-4 rounded-2xl flex flex-col items-center justify-center gap-2 bg-gradient-to-r from-orange-400 to-orange-500 text-white font-bold shadow-lg shadow-orange-200 hover:from-orange-500 hover:to-orange-600 transition-all"><Sun size={28} /><span className="text-lg">Morning Time Out</span></button>}
-              {currentState === 'AFTERNOON_IN' && <button onClick={() => startCamera('AFTERNOON_IN')} className="w-full py-4 rounded-2xl flex flex-col items-center justify-center gap-2 bg-gradient-to-r from-blue-400 to-blue-600 text-white font-bold shadow-lg shadow-blue-200 hover:from-blue-500 hover:to-blue-700 transition-all"><Moon size={28} /><span className="text-lg">Afternoon Time In</span></button>}
-              {currentState === 'AFTERNOON_OUT' && <button onClick={() => startCamera('AFTERNOON_OUT')} className="w-full py-4 rounded-2xl flex flex-col items-center justify-center gap-2 bg-gradient-to-r from-indigo-400 to-indigo-600 text-white font-bold shadow-lg shadow-indigo-200 hover:from-indigo-500 hover:to-indigo-700 transition-all"><Moon size={28} /><span className="text-lg">Afternoon Time Out</span></button>}
-              {currentState === 'COMPLETED' && <div className="w-full py-4 rounded-2xl flex flex-col items-center justify-center gap-2 bg-gray-100/50 text-gray-400 border border-gray-200"><CheckCircle size={28} /><span className="font-bold text-lg">Completed for today!</span></div>}
-            </div>
+            <button onClick={() => startCamera(currentState)} className={`w-full rounded-2xl text-white min-h-[72px] px-5 flex items-center gap-4 transition-colors ${NEXT_STYLE[currentState].cls}`}>
+              <span className="w-12 h-12 rounded-full bg-white/15 flex items-center justify-center">{NEXT_STYLE[currentState].icon}</span>
+              <span className="text-left flex-1">
+                <span className="block text-lg font-bold">{nextLabel}</span>
+                <span className="block text-xs text-white/75">{currentState === 'MORNING_IN' || currentState === 'AFTERNOON_OUT' ? 'May kasamang selfie' : 'I-tap para mag-record'}</span>
+              </span>
+              <ChevronRight size={22} />
+            </button>
           )}
 
-          {/* Buod ng oras ngayong araw */}
-          {record.morning_in && (
-            <div className="grid grid-cols-2 gap-2 mt-5 text-xs">
-              {(['morning_in', 'morning_out', 'afternoon_in', 'afternoon_out'] as const).map(f => (
-                <div key={f} className="bg-white/50 rounded-xl px-3 py-2 text-left">
-                  <p className="text-gray-500 font-medium capitalize">{f.replace('_', ' ')}</p>
-                  <p className="font-bold text-gray-800">
-                    {formatTime(record[f])}
-                    {isQueued(f) && <span className="ml-1 text-yellow-600 font-medium">(hindi pa na-sync)</span>}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <button onClick={onOpenDiary} className="glass-card p-4 rounded-2xl flex flex-col items-center justify-center gap-2 hover:bg-white/90 transition-colors">
-            <div className="bg-blue-100 text-blue-600 p-2 rounded-xl"><BookOpen size={24} /></div>
-            <span className="font-bold text-sm text-gray-700">My Diary</span>
-          </button>
-          <button onClick={onOpenRequirements} className="glass-card p-4 rounded-2xl flex flex-col items-center justify-center gap-2 hover:bg-white/90 transition-colors">
-            <div className="bg-green-100 text-green-600 p-2 rounded-xl"><FileText size={24} /></div>
-            <span className="font-bold text-sm text-gray-700">Requirements</span>
-          </button>
-        </div>
-
-        <button onClick={onOpenProfile} className="glass-card w-full p-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-white/90 transition-colors">
-          <div className="bg-orange-100 text-orange-600 p-2 rounded-xl"><User size={24} /></div>
-          <span className="font-bold text-sm text-gray-700">My Profile</span>
-        </button>
-
-        {(pendingCount > 0 || failedItems.length > 0) && (
-          <div className="glass-card p-4 rounded-2xl text-sm space-y-3">
-            <div className="flex items-center justify-between text-yellow-800">
-              <div className="flex items-center gap-3">
-                <Clock size={20} className="shrink-0 text-yellow-600" />
-                <p>
-                  {pendingCount > 0 && <>May <strong>{pendingCount}</strong> na hindi pa na-sync. </>}
-                  {failedItems.length > 0 && <>May <strong>{failedItems.length}</strong> na pumalpak.</>}
-                </p>
-              </div>
-              <button onClick={handleSyncNow} disabled={!isOnline || isSyncing} className="bg-yellow-200/80 hover:bg-yellow-300 text-yellow-900 px-3 py-1.5 rounded-lg font-bold text-xs transition-colors disabled:opacity-50 backdrop-blur-sm shrink-0">Sync Now</button>
-            </div>
-
-            {failedItems.map(item => (
-              <div key={('action' in item ? 'a' : 'f') + item.id} className="bg-red-50/80 border border-red-100 rounded-xl p-3 flex items-start gap-2 text-red-800">
-                <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-                <div className="flex-1 text-xs">
-                  <p className="font-bold">
-                    {'action' in item
-                      ? `${ACTION_LABEL[item.action]} — ${new Date(item.capturedAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}`
-                      : `${item.requirementName} (${item.fileName})`}
-                  </p>
-                  <p>{item.error}</p>
-                </div>
-                <button onClick={() => handleDiscard(item)} title="Burahin" className="p-1 text-red-500 hover:text-red-700"><Trash2 size={16} /></button>
+          <div className="grid grid-cols-4 gap-2">
+            {([['morning_in', 'AM In'], ['morning_out', 'AM Out'], ['afternoon_in', 'PM In'], ['afternoon_out', 'PM Out']] as const).map(([f, label]) => (
+              <div key={f} className={`rounded-xl px-2 py-2.5 text-center ${record[f] ? 'bg-primary-50' : 'bg-paper'}`}>
+                <p className="text-[11px] font-semibold text-ink-mute">{label}</p>
+                <p className={`text-sm font-bold tabular-nums ${record[f] ? 'text-primary-700' : 'text-ink-mute'}`}>{formatTime(record[f])}</p>
+                {isQueued(f) && <p className="text-[10px] text-amber-700 font-semibold">hindi pa sync</p>}
               </div>
             ))}
           </div>
-        )}
+        </div>
+      </Card>
 
-        <button
-          onClick={() => {
-            if (pendingCount > 0 && !confirm('May mga hindi pa na-sync. Kapag nag-logout ka, maiiwan ang mga ito sa device na ito at maipapadala lang kapag nag-login ka ulit dito. Tuloy?')) return
-            logout()
-          }}
-          className="w-full text-red-500/80 text-sm font-bold py-3 hover:text-red-600 transition-colors"
-        >
-          Logout
-        </button>
+      {announcement && (
+        <Card className="border-l-4 border-l-amber-500">
+          <div className="flex gap-3">
+            <Megaphone size={20} className="text-amber-500 shrink-0 mt-0.5" />
+            <div className="min-w-0"><p className="font-bold text-ink">{announcement.title}</p><p className="text-sm text-ink-soft whitespace-pre-wrap mt-0.5">{announcement.body}</p></div>
+          </div>
+        </Card>
+      )}
+
+      {/* PROGRESS */}
+      <button onClick={() => onNavigate('dtr')} className="card p-4 sm:p-5 w-full text-left">
+        <div className="flex items-end justify-between mb-2">
+          <div>
+            <p className="section-title">Rendered hours</p>
+            <p className="text-2xl font-extrabold text-ink mt-1 tabular-nums">{renderedHours === null ? '—' : renderedHours.toFixed(1)} <span className="text-sm font-semibold text-ink-mute">/ {settings.required_hours} hrs</span></p>
+          </div>
+          <span className="text-sm font-semibold text-primary inline-flex items-center">DTR <ChevronRight size={16} /></span>
+        </div>
+        <ProgressBar value={hoursPct} tone={hoursPct >= 100 ? 'done' : 'primary'} />
+      </button>
+
+      <div className="grid grid-cols-3 gap-3">
+        {[
+          { id: 'modules', label: 'Modules', icon: <BookOpenCheck size={22} /> },
+          { id: 'diary', label: 'Diary', icon: <BookOpen size={22} /> },
+          { id: 'files', label: 'Requirements', icon: <FolderCheck size={22} /> },
+        ].map(b => (
+          <button key={b.id} onClick={() => onNavigate(b.id)} className="card p-3 flex flex-col items-center gap-2 min-h-[92px] justify-center hover:border-primary-200">
+            <span className="w-10 h-10 rounded-xl bg-primary-50 text-primary-700 flex items-center justify-center">{b.icon}</span>
+            <span className="text-xs font-bold text-ink">{b.label}</span>
+          </button>
+        ))}
       </div>
+
+      {(pendingCount > 0 || failedItems.length > 0) && (
+        <Card className="space-y-3">
+          <div className="flex items-center gap-3">
+            <Clock size={20} className="shrink-0 text-amber-500" />
+            <p className="flex-1 text-sm text-ink-soft">
+              {pendingCount > 0 && <>May <strong>{pendingCount}</strong> na hindi pa na-sync. </>}
+              {failedItems.length > 0 && <>May <strong>{failedItems.length}</strong> na pumalpak.</>}
+            </p>
+            <button onClick={handleSyncNow} disabled={!isOnline || isSyncing} className="btn-soft btn-sm"><RefreshCw size={14} /> Sync</button>
+          </div>
+          {failedItems.map(item => (
+            <div key={('action' in item ? 'a' : 'f') + item.id} className="rounded-xl bg-red-50 border border-red-100 p-3 flex items-start gap-2 text-red-800">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <div className="flex-1 text-xs min-w-0">
+                <p className="font-bold">
+                  {'action' in item
+                    ? `${ACTION_LABEL[item.action]} — ${new Date(item.capturedAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}`
+                    : `${item.requirementName} (${item.fileName})`}
+                </p>
+                <p className="break-words">{item.error}</p>
+              </div>
+              <button onClick={() => handleDiscard(item)} aria-label="Burahin" className="w-9 h-9 -m-1 flex items-center justify-center text-red-500"><Trash2 size={16} /></button>
+            </div>
+          ))}
+        </Card>
+      )}
+
       <canvas ref={canvasRef} className="hidden" />
-    </div>
+    </Screen>
   )
 }

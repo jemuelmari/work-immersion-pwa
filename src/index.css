@@ -2,90 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
+:root { color-scheme: light; }
+html, body { overflow-x: hidden; }
 body {
   margin: 0;
   font-family: 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  background: linear-gradient(135deg, #e0eafc 0%, #cfdef3 100%); /* Soft blue gradient background */
+  background: #F5F4EF;
+  color: #1A1F29;
   min-height: 100vh;
+  -webkit-tap-highlight-color: transparent;
+}
+input, select, textarea, button { font: inherit; }
+/* iOS: walang auto-zoom kapag 16px ang input */
+input, select, textarea { font-size: 16px; }
+
+@layer components {
+  .card { @apply bg-white rounded-2xl border border-line shadow-card; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-[44px] text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed select-none; }
+  .btn-primary { @apply btn bg-primary text-white hover:bg-primary-700 active:bg-primary-800; }
+  .btn-secondary { @apply btn bg-white text-ink border border-line hover:bg-paper; }
+  .btn-soft { @apply btn bg-primary-50 text-primary-700 hover:bg-primary-100; }
+  .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
+  .btn-ghost { @apply btn bg-transparent text-ink-soft hover:bg-black/5; }
+  .btn-sm { @apply min-h-[36px] px-3 text-xs rounded-lg; }
+  .input { @apply w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-ink outline-none transition placeholder:text-ink-mute focus:border-primary focus:ring-4 focus:ring-primary/10 disabled:bg-paper disabled:text-ink-mute; }
+  .label { @apply block text-[13px] font-semibold text-ink-soft mb-1.5; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold; }
+  .section-title { @apply text-[11px] font-bold uppercase tracking-[0.08em] text-ink-mute; }
 }
 
-/* Glassmorphism Classes */
-.glass-panel {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.05);
-}
+/* Lumang klase (para hindi masira kung may natira) */
+.glass-panel, .glass-card { background: #fff; border: 1px solid #E4E2DA; }
+.glass-input { background: #fff; border: 1px solid #E4E2DA; }
 
-.glass-card {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow: 0 8px 32px rgba(31, 38, 135, 0.1);
-}
+.table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: thin; }
 
-.glass-input {
-  background: rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(4px);
-}
-.glass-input:focus {
-  background: rgba(255, 255, 255, 0.9);
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
-}
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+.pt-safe { padding-top: env(safe-area-inset-top); }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
-.glass-button-primary {
-  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-  box-shadow: 0 4px 15px rgba(37, 99, 235, 0.3);
-  transition: all 0.3s ease;
-}
-.glass-button-primary:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
-}
-
-.glass-button-secondary {
-  background: rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(4px);
-  transition: all 0.2s ease;
-}
-.glass-button-secondary:hover {
-  background: rgba(255, 255, 255, 0.9);
-}
-
-/* Scrollable tables: i-swipe o i-drag pakaliwa/pakanan kapag makitid ang screen */
-html, body {
-  overflow-x: hidden;
-}
-.table-scroll {
-  width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-}
-.table-scroll::-webkit-scrollbar {
-  height: 8px;
-}
-.table-scroll::-webkit-scrollbar-thumb {
-  background: rgba(37, 99, 235, 0.35);
-  border-radius: 9999px;
-}
-.table-scroll::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.4);
-}
-
-/* Laging nakikita ang Action column (Approve / Reset Password) */
-.sticky-action {
-  position: sticky;
-  right: 0;
-  z-index: 1;
-  background: rgba(255, 255, 255, 0.95);
-  box-shadow: -8px 0 10px -8px rgba(0, 0, 0, 0.2);
-}
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+.anim-sheet { animation: sheet-up .22s ease-out; }
+.anim-fade { animation: fade-in .18s ease-out; }

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
-import { Loader2, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
+import AuthLayout from '../components/AuthLayout'
+import { Banner, Field, Spinner } from '../components/ui'
 
 export default function ChangePassword({ onComplete }: { onComplete: () => void }) {
   const { user, logout, updateUser } = useAuth()
@@ -27,33 +29,18 @@ export default function ChangePassword({ onComplete }: { onComplete: () => void 
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="glass-card p-8 rounded-3xl max-w-md w-full">
-        <div className="text-center mb-8">
-          <div className="bg-blue-100 text-blue-600 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <Lock size={32} />
-          </div>
-          <h1 className="text-2xl font-bold text-gray-800">Palitan ang Password</h1>
-          <p className="text-gray-500 text-sm mt-1">Para sa seguridad, kailangan mong palitan ang iyong default password.</p>
-        </div>
-        {error && <div className="bg-red-50/80 text-red-600 p-3 rounded-xl text-sm mb-4 text-center border border-red-100">{error}</div>}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Bagong Password</label>
-            <input required type="password" minLength={6} autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="glass-input w-full px-4 py-2.5 rounded-xl outline-none" placeholder="••••••••" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Kumpirmahin ang Password</label>
-            <input required type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className="glass-input w-full px-4 py-2.5 rounded-xl outline-none" placeholder="••••••••" />
-          </div>
-          <button disabled={loading} type="submit" className="glass-button-primary w-full text-white font-bold py-3 rounded-xl transition-all flex justify-center items-center mt-6">
-            {loading ? <Loader2 className="animate-spin" size={20} /> : 'I-save ang Bagong Password'}
-          </button>
-          <button type="button" onClick={logout} className="w-full text-gray-500 text-sm mt-4 hover:text-gray-800 transition-colors">
-            Mag-logout na lang muna
-          </button>
-        </form>
-      </div>
-    </div>
+    <AuthLayout title="Palitan ang password" subtitle="Para sa seguridad, palitan muna ang password na ibinigay sa iyo." icon={<Lock size={24} />}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && <Banner tone="error">{error}</Banner>}
+        <Field label="Bagong password" hint="Hindi bababa sa 6 characters.">
+          <input required type="password" minLength={6} autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="input" />
+        </Field>
+        <Field label="Ulitin ang password">
+          <input required type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className="input" />
+        </Field>
+        <button disabled={loading} type="submit" className="btn-primary w-full min-h-[50px]">{loading ? <Spinner /> : 'I-save ang bagong password'}</button>
+        <button type="button" onClick={logout} className="btn-ghost w-full">Mag-logout muna</button>
+      </form>
+    </AuthLayout>
   )
 }

@@ -1,150 +1,99 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { Search, Save, Loader2, ArrowLeft, User } from 'lucide-react'
+import { Search, Save, User, ChevronRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { TOTAL_DAYS } from '../lib/constants'
+import { Card, Empty, Loading, Screen, Sheet, Spinner } from '../components/ui'
 
-interface Student { lrn: string; first_name: string; last_name: string; section: string; }
+interface Student { lrn: string; first_name: string; last_name: string; section: string }
 
-export default function TeacherScores({ onBack }: { onBack: () => void }) {
+/** Daily performance score (0–100) bawat araw, hiwalay sa grade ng diary. */
+export default function TeacherScores() {
   const { user } = useAuth()
   const [students, setStudents] = useState<Student[]>([])
-  const [searchTerm, setSearchTerm] = useState('')
+  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
+  const [selected, setSelected] = useState<Student | null>(null)
   const [scores, setScores] = useState<Record<number, string>>({})
   const [savedDays, setSavedDays] = useState<number[]>([])
   const [saving, setSaving] = useState(false)
+  const [loadingScores, setLoadingScores] = useState(false)
 
   useEffect(() => {
-    const fetchStudents = async () => {
-      const { data } = await supabase.from('students').select('lrn, first_name, last_name, section').eq('status', 'Approved').order('last_name')
-      if (data) setStudents(data)
-      setLoading(false)
-    }
-    fetchStudents()
+    supabase.from('students').select('lrn, first_name, last_name, section').eq('status', 'Approved').order('last_name')
+      .then(({ data }) => { setStudents(data ?? []); setLoading(false) })
   }, [])
 
-  const handleSelectStudent = async (student: Student) => {
-    setSelectedStudent(student)
+  const select = async (s: Student) => {
+    setSelected(s)
     setScores({})
     setSavedDays([])
-    const { data, error } = await supabase.from('scores').select('day_number, score').eq('lrn', student.lrn)
+    setLoadingScores(true)
+    const { data, error } = await supabase.from('scores').select('day_number, score').eq('lrn', s.lrn)
+    setLoadingScores(false)
     if (error) { alert('Hindi ma-load ang scores: ' + error.message); return }
-    const scoreMap: Record<number, string> = {}
-    data?.forEach(s => { if (s.score !== null) scoreMap[s.day_number] = String(s.score) })
-    setScores(scoreMap)
-    setSavedDays(data?.map(s => s.day_number) ?? [])
+    const m: Record<number, string> = {}
+    data?.forEach(x => { if (x.score !== null) m[x.day_number] = String(x.score) })
+    setScores(m)
+    setSavedDays(data?.map(x => x.day_number) ?? [])
   }
 
-  const handleSaveScores = async () => {
-    if (!selectedStudent) return
-
+  const save = async () => {
+    if (!selected) return
     const rows: { lrn: string; day_number: number; score: number; criteria: object }[] = []
     const toDelete: number[] = []
     for (let day = 1; day <= TOTAL_DAYS; day++) {
       const raw = (scores[day] ?? '').trim()
-      if (raw === '') {
-        if (savedDays.includes(day)) toDelete.push(day) // binura ng teacher ang score
-        continue
-      }
-      const num = Number(raw)
-      if (!Number.isFinite(num) || num < 0 || num > 100) {
-        alert(`Day ${day}: dapat 0 hanggang 100 ang score.`)
-        return
-      }
-      rows.push({ lrn: selectedStudent.lrn, day_number: day, score: num, criteria: { submittedBy: user?.name } })
+      if (raw === '') { if (savedDays.includes(day)) toDelete.push(day); continue }
+      const n = Number(raw)
+      if (!Number.isFinite(n) || n < 0 || n > 100) { alert(`Day ${day}: 0 hanggang 100 lang.`); return }
+      rows.push({ lrn: selected.lrn, day_number: day, score: n, criteria: { submittedBy: user?.name } })
     }
-
     setSaving(true)
     try {
-      if (rows.length) {
-        const { error } = await supabase.from('scores').upsert(rows, { onConflict: 'lrn,day_number' })
-        if (error) throw error
-      }
-      if (toDelete.length) {
-        const { error } = await supabase.from('scores').delete().eq('lrn', selectedStudent.lrn).in('day_number', toDelete)
-        if (error) throw error
-      }
+      if (rows.length) { const { error } = await supabase.from('scores').upsert(rows, { onConflict: 'lrn,day_number' }); if (error) throw error }
+      if (toDelete.length) { const { error } = await supabase.from('scores').delete().eq('lrn', selected.lrn).in('day_number', toDelete); if (error) throw error }
       setSavedDays(rows.map(r => r.day_number))
-      alert('✅ Na-save ang scores!')
-    } catch (err: any) {
-      alert('❌ Hindi na-save: ' + err.message)
-    } finally {
-      setSaving(false)
-    }
+      setSelected(null)
+    } catch (err: any) { alert('Hindi na-save: ' + err.message) } finally { setSaving(false) }
   }
 
-  const filteredStudents = students.filter(s => 
-    s.last_name.toLowerCase().includes(searchTerm.toLowerCase()) || s.first_name.toLowerCase().includes(searchTerm.toLowerCase())
-  )
+  const filtered = students.filter(s => `${s.last_name} ${s.first_name} ${s.lrn}`.toLowerCase().includes(search.toLowerCase()))
+  const filledCount = Object.values(scores).filter(v => v.trim() !== '').length
+  const avg = filledCount ? Object.values(scores).filter(v => v.trim() !== '').reduce((t, v) => t + Number(v), 0) / filledCount : null
 
   return (
-    <div className="min-h-screen pb-10">
-      <div className="glass-panel p-4 sticky top-0 z-10 flex items-center gap-4">
-        <button onClick={onBack} className="p-2 hover:bg-white/50 rounded-full transition-colors"><ArrowLeft size={24} className="text-gray-700" /></button>
-        <div>
-          <h1 className="font-bold text-gray-800 text-lg">Scores Management</h1>
-          <p className="text-xs text-gray-500 font-medium">Bigyan ng grade ang performance ng estudyante</p>
-        </div>
+    <Screen title="Daily Scores" subtitle="Performance score bawat araw (0–100)" wide>
+      <div className="relative">
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-mute" size={18} />
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Hanapin ang estudyante" className="input pl-10" />
       </div>
+      {loading ? <Loading /> : filtered.length === 0 ? <Card><Empty icon={<User size={22} />} title="Walang estudyante" /></Card> : (
+        <Card padded={false} className="divide-y divide-line overflow-hidden md:grid md:grid-cols-2 md:divide-y-0 md:gap-px md:bg-line">
+          {filtered.map(s => (
+            <button key={s.lrn} onClick={() => select(s)} className="w-full bg-white text-left px-4 py-3 flex items-center gap-3 hover:bg-paper">
+              <span className="w-9 h-9 rounded-full bg-primary-50 text-primary-700 flex items-center justify-center text-xs font-bold">{s.first_name.charAt(0)}{s.last_name.charAt(0)}</span>
+              <span className="flex-1 min-w-0"><span className="block font-semibold text-ink truncate">{s.last_name}, {s.first_name}</span><span className="block text-xs text-ink-mute">{s.section} • {s.lrn}</span></span>
+              <ChevronRight size={18} className="text-ink-mute" />
+            </button>
+          ))}
+        </Card>
+      )}
 
-      <div className="p-4 max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
-        
-        {/* LEFT: STUDENT LIST */}
-        <div className="glass-card rounded-3xl h-[45vh] md:h-[80vh] flex flex-col overflow-hidden">
-          <div className="p-4 bg-white/40 border-b border-white/50 backdrop-blur-sm">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-              <input type="text" placeholder="Search name..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="glass-input w-full pl-9 pr-3 py-2.5 rounded-xl text-sm outline-none" />
-            </div>
+      <Sheet open={!!selected} onClose={() => setSelected(null)} title={selected ? `${selected.last_name}, ${selected.first_name}` : ''}
+        subtitle={avg !== null ? `${filledCount} araw • average ${avg.toFixed(1)}` : selected?.section} size="lg"
+        footer={<><button onClick={() => setSelected(null)} className="btn-ghost">Cancel</button><button onClick={save} disabled={saving || loadingScores} className="btn-primary">{saving ? <Spinner /> : <Save size={16} />} I-save</button></>}>
+        {loadingScores ? <Loading /> : (
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            {Array.from({ length: TOTAL_DAYS }, (_, i) => i + 1).map(day => (
+              <label key={day} className="rounded-xl border border-line p-2 focus-within:border-primary">
+                <span className="block text-[11px] font-semibold text-ink-mute mb-1">Day {day}</span>
+                <input type="number" inputMode="numeric" min={0} max={100} value={scores[day] ?? ''} onChange={e => setScores({ ...scores, [day]: e.target.value })} className="w-full text-lg font-bold text-primary outline-none bg-transparent" placeholder="—" />
+              </label>
+            ))}
           </div>
-          <div className="flex-1 overflow-y-auto">
-            {loading ? <div className="p-6 text-center text-sm text-gray-500 font-medium">Loading...</div> : 
-              filteredStudents.map(s => (
-                <button key={s.lrn} onClick={() => handleSelectStudent(s)} className={`w-full text-left p-4 border-b border-white/30 hover:bg-white/60 transition-colors flex items-center gap-3 ${selectedStudent?.lrn === s.lrn ? 'bg-blue-50/80 border-l-4 border-l-blue-600' : ''}`}>
-                  <div className={`p-2 rounded-full ${selectedStudent?.lrn === s.lrn ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-500'}`}><User size={16} /></div>
-                  <div>
-                    <p className={`font-bold text-sm ${selectedStudent?.lrn === s.lrn ? 'text-blue-800' : 'text-gray-800'}`}>{s.last_name}, {s.first_name}</p>
-                    <p className="text-xs text-gray-500 font-medium">{s.section} | {s.lrn}</p>
-                  </div>
-                </button>
-              ))
-            }
-          </div>
-        </div>
-
-        {/* RIGHT: SCORE ENTRY */}
-        <div className="md:col-span-2 glass-card rounded-3xl p-4 sm:p-6 min-w-0">
-          {selectedStudent ? (
-            <>
-              <div className="flex flex-wrap justify-between items-center gap-3 mb-6 pb-4 border-b border-white/50">
-                <div>
-                  <h2 className="font-extrabold text-xl text-gray-800">{selectedStudent.last_name}, {selectedStudent.first_name}</h2>
-                  <p className="text-sm text-gray-500 font-medium">{selectedStudent.section}</p>
-                </div>
-                <button onClick={handleSaveScores} disabled={saving} className="glass-button-primary text-white px-5 py-2.5 rounded-xl flex items-center gap-2 text-sm font-bold disabled:opacity-50">
-                  {saving ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />} Save Scores
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {Array.from({ length: TOTAL_DAYS }, (_, i) => i + 1).map(day => (
-                  <div key={day} className="bg-white/50 p-3 rounded-2xl border border-white hover:border-blue-300 transition-colors">
-                    <label className="block text-xs font-bold text-gray-600 mb-1">Day {day}</label>
-                    <input type="number" min="0" max="100" value={scores[day] ?? ''} onChange={(e) => setScores({...scores, [day]: e.target.value})} className="glass-input w-full px-3 py-2 rounded-lg text-sm font-bold text-blue-600 outline-none" placeholder="0" />
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <div className="h-full flex flex-col items-center justify-center text-gray-400">
-              <User size={48} className="mb-4 opacity-20" />
-              <p className="font-medium">Pumili ng estudyante sa kaliwa para magbigay ng grade.</p>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+        )}
+      </Sheet>
+    </Screen>
   )
 }

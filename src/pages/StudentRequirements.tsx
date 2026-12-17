@@ -2,26 +2,28 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { db } from '../lib/db'
-import { REQUIRED_DOCS } from '../lib/constants'
-import { openFile, downloadMany, safeFilePart, getFileUrlMap } from '../lib/files'
+import { REQUIREMENTS, RequirementDef } from '../lib/constants'
+import { openFile, getFileUrlMap } from '../lib/files'
 import { uploadRequirement, syncRequirementFiles, SYNC_EVENT } from '../lib/sync'
-import { Upload, FileText, ArrowLeft, Loader2, CheckCircle, XCircle, Download, Clock } from 'lucide-react'
+import { cachedSettings, loadSettings } from '../lib/settings'
+import { loadMyStudentRow } from '../lib/student'
+import { Upload, FileText, CheckCircle2, Circle, Clock, Files, BookCopy } from 'lucide-react'
+import { Banner, Card, Loading, ProgressBar, Screen, SectionHeader, Spinner } from '../components/ui'
 
-interface RequirementRow {
-  name: string
+interface RequirementRow extends RequirementDef {
   status: 'Uploaded' | 'Queued' | 'Missing'
   file_url: string | null
   file_name: string | null
 }
 
-export default function StudentRequirements({ onBack }: { onBack: () => void }) {
+export default function StudentRequirements() {
   const { user } = useAuth()
   const [requirements, setRequirements] = useState<RequirementRow[]>([])
   const [loading, setLoading] = useState(true)
   const [uploadingId, setUploadingId] = useState<string | null>(null)
-  const [downloading, setDownloading] = useState(false)
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [links, setLinks] = useState<Record<string, string>>({})
+  const [merging, setMerging] = useState<string | null>(null)
 
   const fetchRequirements = useCallback(async () => {
     if (!user?.id) return
@@ -31,12 +33,11 @@ export default function StudentRequirements({ onBack }: { onBack: () => void }) 
       const res = await supabase.from('requirements').select('requirement_name, status, file_url, file_name').eq('lrn', user.id)
       data = res.data
     }
-
-    setRequirements(REQUIRED_DOCS.map(docName => {
-      const existing = data?.find(d => d.requirement_name === docName)
-      const inQueue = queued.find(q => q.requirementName === docName && q.status !== 'failed')
+    setRequirements(REQUIREMENTS.map(def => {
+      const existing = data?.find(d => d.requirement_name === def.name)
+      const inQueue = queued.find(q => q.requirementName === def.name && q.status !== 'failed')
       return {
-        name: docName,
+        ...def,
         status: existing?.status === 'Uploaded' ? 'Uploaded' : inQueue ? 'Queued' : 'Missing',
         file_url: existing?.file_url || null,
         file_name: existing?.file_name || inQueue?.fileName || null,
@@ -47,50 +48,43 @@ export default function StudentRequirements({ onBack }: { onBack: () => void }) 
   }, [user?.id])
 
   useEffect(() => { fetchRequirements() }, [fetchRequirements])
-
   useEffect(() => {
-    const handleOnline = () => { setIsOnline(true); fetchRequirements() }
-    const handleOffline = () => setIsOnline(false)
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
+    const on = () => { setIsOnline(true); fetchRequirements() }
+    const off = () => setIsOnline(false)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
     window.addEventListener(SYNC_EVENT, fetchRequirements)
     return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', off)
       window.removeEventListener(SYNC_EVENT, fetchRequirements)
     }
   }, [fetchRequirements])
 
+  const queueFile = async (reqName: string, file: File) => {
+    await db.fileQueue.add({ lrn: user!.id, requirementName: reqName, fileBlob: file, fileName: file.name, status: 'pending', createdAt: new Date().toISOString() })
+  }
+
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>, reqName: string) => {
     const file = e.target.files?.[0]
-    e.target.value = '' // para mapili ulit ang parehong file
-    if (!file || !user) return
-
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) { alert('PDF files lang ang pwede i-upload.'); return }
-    if (file.size > 5 * 1024 * 1024) { alert('Sobra ang laki ng file. Max 5MB lang.'); return }
-
+    e.target.value = ''
+    if (!file || !user?.id) return
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) { alert('PDF lang ang puwedeng i-upload.'); return }
+    if (file.size > 5 * 1024 * 1024) { alert('Hanggang 5 MB lang ang file. Paliitin muna ang PDF.'); return }
     setUploadingId(reqName)
     try {
-      if (navigator.onLine) {
-        await uploadRequirement(user.id, reqName, file, file.name)
-      } else {
-        await db.fileQueue.add({
-          lrn: user.id, requirementName: reqName, fileBlob: file, fileName: file.name,
-          status: 'pending', createdAt: new Date().toISOString()
-        })
-        alert('Offline ka ngayon. Naka-save muna ang file sa device at kusang ipapadala kapag may internet na.')
+      if (navigator.onLine) await uploadRequirement(user.id, reqName, file, file.name)
+      else {
+        await queueFile(reqName, file)
+        alert('Offline ka. Naka-save muna ang file sa device at kusang ipapadala kapag may internet na.')
       }
     } catch (err: any) {
       if (!navigator.onLine || /fetch|network/i.test(err?.message || '')) {
-        // Naputol ang internet habang nag-a-upload: i-queue na lang
-        await db.fileQueue.add({
-          lrn: user.id, requirementName: reqName, fileBlob: file, fileName: file.name,
-          status: 'pending', createdAt: new Date().toISOString()
-        })
+        await queueFile(reqName, file)
         alert('Naputol ang internet. Naka-save ang file sa device at ipapadala mamaya.')
         syncRequirementFiles().catch(console.error)
       } else {
-        alert('Upload Error: ' + (err?.message || err))
+        alert('Upload error: ' + (err?.message || err))
       }
     } finally {
       setUploadingId(null)
@@ -98,100 +92,78 @@ export default function StudentRequirements({ onBack }: { onBack: () => void }) 
     }
   }
 
-  const handleDownloadAll = async () => {
-    const uploaded = requirements.filter(r => r.status === 'Uploaded')
-    if (uploaded.length === 0 || !user) return
-    const nameParts = user.name.split(' ')
-    const firstName = safeFilePart(nameParts[0])
-    const lastName = safeFilePart(nameParts.slice(1).join(' '))
-    setDownloading(true)
-    await downloadMany(uploaded.map(req => ({
-      bucket: 'requirements_files' as const,
-      value: req.file_url,
-      fileName: `${user.id}_${lastName}_${firstName}_${safeFilePart(req.name)}.pdf`,
-    })))
-    setDownloading(false)
+  const handleMerge = async (withRecords: boolean) => {
+    if (!user) return
+    const me = await loadMyStudentRow(user.id)
+    if (!me) { alert('Hindi ma-load ang profile. I-check ang internet.'); return }
+    try {
+      const { downloadMergedRequirements } = await import('../lib/portfolio')
+      const failed = await downloadMergedRequirements(me, await loadSettings().catch(() => cachedSettings()), withRecords, setMerging)
+      if (failed.length) alert('Hindi naisama (buksan nang hiwalay):\n' + failed.join('\n'))
+    } catch (err: any) {
+      alert(err?.message || String(err))
+    } finally {
+      setMerging(null)
+    }
   }
 
   const uploadedCount = requirements.filter(r => r.status === 'Uploaded').length
-  const progressPercent = Math.round((uploadedCount / REQUIRED_DOCS.length) * 100)
+  const pct = Math.round((uploadedCount / REQUIREMENTS.length) * 100)
+
+  const renderRow = (req: RequirementRow) => (
+    <div key={req.name} className="px-4 py-3.5 flex items-center gap-3">
+      {req.status === 'Uploaded' ? <CheckCircle2 className="text-emerald-500 shrink-0" size={22} />
+        : req.status === 'Queued' ? <Clock className="text-amber-500 shrink-0" size={22} />
+        : <Circle className="text-line shrink-0" size={22} />}
+      <div className="flex-1 min-w-0">
+        <p className={`text-[15px] font-semibold leading-snug ${req.status === 'Missing' ? 'text-ink-soft' : 'text-ink'}`}>{req.label}</p>
+        {req.status === 'Uploaded' ? (
+          links[req.name]
+            ? <a href={links[req.name]} target="_blank" rel="noopener noreferrer" className="text-xs text-primary font-semibold inline-flex items-center gap-1 mt-0.5"><FileText size={12} /> Tingnan ang PDF</a>
+            : <button onClick={() => openFile('requirements_files', req.file_url)} className="text-xs text-primary font-semibold inline-flex items-center gap-1 mt-0.5"><FileText size={12} /> Tingnan ang PDF</button>
+        ) : req.status === 'Queued' ? <p className="text-xs text-amber-700 mt-0.5">Nasa device pa; ipapadala kapag may internet</p>
+          : <p className="text-xs text-ink-mute mt-0.5">{req.hint}</p>}
+      </div>
+      <label className={`shrink-0 ${req.status === 'Missing' ? 'btn-primary' : 'btn-secondary'} btn-sm ${uploadingId ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
+        {uploadingId === req.name ? <Spinner size={14} /> : <Upload size={14} />}
+        {req.status === 'Missing' ? 'Upload' : 'Palitan'}
+        <input type="file" accept="application/pdf" className="hidden" onChange={(e) => handleUpload(e, req.name)} disabled={!!uploadingId} />
+      </label>
+    </div>
+  )
 
   return (
-    <div className="min-h-screen pb-20">
-      <div className="glass-panel p-4 sticky top-0 z-10 flex items-center gap-4">
-        <button onClick={onBack} className="p-2 hover:bg-white/50 rounded-full transition-colors"><ArrowLeft size={24} className="text-gray-700" /></button>
-        <h1 className="font-bold text-gray-800 text-lg">My Requirements</h1>
-      </div>
+    <Screen title="Requirements" subtitle={`${uploadedCount} sa ${REQUIREMENTS.length} ang naka-upload`}>
+      {!isOnline && <Banner tone="warn">Offline ka. Ang upload ay ipapadala kapag may internet na.</Banner>}
 
-      <div className="p-4 max-w-md mx-auto space-y-4 mt-2">
-        {!isOnline && (
-          <div className="bg-red-50/80 backdrop-blur-md text-red-700 p-3 rounded-2xl text-sm text-center border border-red-100 font-medium flex items-center justify-center gap-2">
-            <XCircle size={16} /> Offline ka ngayon. Ang upload ay makakapasok kapag may net na.
-          </div>
-        )}
-
-        <div className="glass-card rounded-3xl overflow-hidden">
-          <div className="p-4 bg-white/40 border-b border-white/50 backdrop-blur-sm">
-            <h2 className="font-bold text-sm text-gray-800">Checklist ng mga Requirements</h2>
-          </div>
-
-          {loading ? (
-            <div className="p-8 text-center text-gray-500">Loading...</div>
-          ) : (
-            <div className="divide-y divide-white/40">
-              {requirements.map(req => (
-                <div key={req.name} className="p-4 flex flex-col gap-3 hover:bg-white/30 transition-colors">
-                  <div className="flex items-start gap-3">
-                    {req.status === 'Uploaded' ? <CheckCircle className="text-green-500 mt-0.5 shrink-0" size={20} />
-                      : req.status === 'Queued' ? <Clock className="text-yellow-500 mt-0.5 shrink-0" size={20} />
-                      : <XCircle className="text-gray-300 mt-0.5 shrink-0" size={20} />}
-                    <div>
-                      <p className={`text-sm font-semibold ${req.status === 'Missing' ? 'text-gray-500' : 'text-gray-800'}`}>{req.name}</p>
-                      {req.status === 'Uploaded' && (
-                        links[req.name]
-                          ? <a href={links[req.name]} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 font-medium hover:underline flex items-center gap-1 mt-1"><FileText size={12} /> View Uploaded PDF</a>
-                          : <button onClick={() => openFile('requirements_files', req.file_url)} className="text-xs text-blue-600 font-medium hover:underline flex items-center gap-1 mt-1"><FileText size={12} /> View Uploaded PDF</button>
-                      )}
-                      {req.status === 'Queued' && <p className="text-xs text-yellow-700 mt-1">Naka-save sa device, ipapadala kapag may internet</p>}
-                    </div>
-                  </div>
-
-                  <label className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all ${uploadingId !== null ? 'cursor-not-allowed' : 'cursor-pointer'} ${
-                    uploadingId === req.name
-                      ? 'bg-gray-200 text-gray-500'
-                      : req.status === 'Missing'
-                        ? 'glass-button-primary text-white'
-                        : 'bg-white/60 text-gray-700 border border-gray-200 hover:bg-white'
-                  }`}>
-                    {uploadingId === req.name ? <Loader2 className="animate-spin" size={14} /> : <Upload size={14} />}
-                    {uploadingId === req.name ? 'Nag-a-upload...' : req.status === 'Missing' ? 'Upload PDF' : 'Re-upload (Palitan)'}
-                    <input type="file" accept="application/pdf" className="hidden" onChange={(e) => handleUpload(e, req.name)} disabled={uploadingId !== null} />
-                  </label>
-                </div>
-              ))}
-            </div>
-          )}
+      <Card>
+        <div className="flex items-end justify-between mb-2">
+          <p className="section-title">Progress</p>
+          <p className={`text-2xl font-extrabold tabular-nums ${pct === 100 ? 'text-emerald-600' : 'text-primary'}`}>{pct}%</p>
         </div>
+        <ProgressBar value={pct} tone={pct === 100 ? 'done' : 'primary'} />
+        <p className="text-xs text-ink-mute mt-2">PDF lang, hanggang 5 MB bawat file. Ang DTR at Diary ay galing na mismo sa app, hindi na kailangang i-upload.</p>
+      </Card>
 
-        <div className="glass-card p-6 rounded-3xl">
-          <div className="flex justify-between items-end mb-4">
-            <div>
-              <h2 className="font-bold text-gray-800">Upload Progress</h2>
-              <p className="text-xs text-gray-500 font-medium mt-1">{uploadedCount} sa {REQUIRED_DOCS.length} requirements</p>
-            </div>
-            <span className={`text-3xl font-extrabold ${progressPercent === 100 ? 'text-green-500' : 'text-blue-600'}`}>{progressPercent}%</span>
-          </div>
-          <div className="w-full bg-gray-200/50 rounded-full h-4 mb-4 overflow-hidden shadow-inner">
-            <div className={`h-full rounded-full transition-all duration-500 ease-out ${progressPercent === 100 ? 'bg-green-500' : 'bg-gradient-to-r from-blue-400 to-blue-600'}`} style={{ width: `${progressPercent}%` }}></div>
-          </div>
+      {loading ? <Loading /> : (
+        <>
+          <SectionHeader title="Pre-immersion credentials" />
+          <Card padded={false} className="divide-y divide-line">{requirements.filter(r => r.group === 'pre').map(renderRow)}</Card>
+          <SectionHeader title="Portfolio outputs" />
+          <Card padded={false} className="divide-y divide-line">{requirements.filter(r => r.group === 'portfolio').map(renderRow)}</Card>
+        </>
+      )}
 
-          {uploadedCount > 0 && (
-            <button onClick={handleDownloadAll} disabled={downloading || !isOnline} className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-green-500 text-white font-bold shadow-lg shadow-green-200 hover:bg-green-600 transition-colors disabled:opacity-50">
-              {downloading ? <Loader2 className="animate-spin" size={20} /> : <Download size={20} />} Download All Files ({uploadedCount})
-            </button>
-          )}
+      <Card className="space-y-3">
+        <p className="font-bold text-ink">I-download bilang iisang PDF</p>
+        <p className="text-sm text-ink-soft">May cover page at listahan ng laman, sunod-sunod ayon sa checklist.</p>
+        {merging && <Banner tone="info"><span className="inline-flex items-center gap-2"><Spinner size={14} /> {merging}</span></Banner>}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button onClick={() => handleMerge(false)} disabled={!!merging || !isOnline || uploadedCount === 0} className="btn-secondary min-h-[50px]"><Files size={18} /> Requirements lang</button>
+          <button onClick={() => handleMerge(true)} disabled={!!merging || !isOnline} className="btn-primary min-h-[50px]"><BookCopy size={18} /> Buong portfolio</button>
         </div>
-      </div>
-    </div>
+        <p className="text-xs text-ink-mute">Ang "Buong portfolio" ay may kasamang DTR at Diary.</p>
+      </Card>
+    </Screen>
   )
 }

@@ -1,14 +1,18 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { Loader2, User, GraduationCap, KeyRound } from 'lucide-react'
+import { User, GraduationCap, KeyRound, Eye, EyeOff } from 'lucide-react'
+import AuthLayout from '../components/AuthLayout'
+import { Banner, Field, Segmented, Spinner } from '../components/ui'
 
 export default function Login({ onGoToRegister, onGoToTeacherRegister, onGoToForgotPassword }: { onGoToRegister: () => void; onGoToTeacherRegister: () => void; onGoToForgotPassword: () => void }) {
   const { login } = useAuth()
-  const [isTeacher, setIsTeacher] = useState(false)
+  const [role, setRole] = useState<'student' | 'teacher'>('student')
   const [id, setId] = useState('')
   const [password, setPassword] = useState('')
+  const [show, setShow] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const isTeacher = role === 'teacher'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -20,52 +24,43 @@ export default function Login({ onGoToRegister, onGoToTeacherRegister, onGoToFor
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="glass-card p-8 rounded-3xl w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="bg-blue-600 text-white w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-blue-200">
-            <GraduationCap size={32} />
-          </div>
-          <h1 className="text-3xl font-bold text-gray-800">Work Immersion</h1>
-          <p className="text-gray-500 text-sm mt-1">Sign in to continue</p>
-        </div>
+    <AuthLayout title="Mag-sign in" subtitle="Gamitin ang iyong LRN o teacher email." icon={<GraduationCap size={24} />}>
+      <div className="space-y-5">
+        <Segmented value={role} onChange={v => { setRole(v); setId(''); setError('') }} options={[
+          { value: 'student', label: <><User size={16} /> Student</> },
+          { value: 'teacher', label: <><GraduationCap size={16} /> Teacher</> },
+        ]} />
 
-        <div className="flex bg-white/40 p-1 rounded-xl mb-6 backdrop-blur-sm border border-white/50">
-          <button type="button" onClick={() => { setIsTeacher(false); setId(''); }} className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${!isTeacher ? 'bg-white shadow-sm text-blue-600' : 'text-gray-500 hover:text-gray-700'}`}>
-            <User size={16} /> Student
-          </button>
-          <button type="button" onClick={() => { setIsTeacher(true); setId(''); }} className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${isTeacher ? 'bg-white shadow-sm text-blue-600' : 'text-gray-500 hover:text-gray-700'}`}>
-            <GraduationCap size={16} /> Teacher
-          </button>
-        </div>
-
-        {error && <div className="bg-red-50/80 backdrop-blur-sm text-red-600 p-3 rounded-xl text-sm mb-4 text-center border border-red-100">{error}</div>}
+        {error && <Banner tone="error">{error}</Banner>}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">{isTeacher ? 'Email Address' : 'LRN (12 digits)'}</label>
-            <input type={isTeacher ? 'email' : 'text'} required value={id} onChange={(e) => setId(e.target.value)} className="glass-input w-full px-4 py-3 rounded-xl outline-none transition-all" placeholder={isTeacher ? 'teacher@deped.gov.ph' : '123456789012'} />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-            <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="glass-input w-full px-4 py-3 rounded-xl outline-none transition-all" placeholder="••••••••" />
-          </div>
-          <button type="submit" disabled={loading} className="glass-button-primary w-full text-white font-bold py-3 rounded-xl flex justify-center items-center mt-6">
-            {loading ? <Loader2 className="animate-spin" size={20} /> : 'Sign In'}
+          <Field label={isTeacher ? 'Email address' : 'LRN (12 digits)'}>
+            <input type={isTeacher ? 'email' : 'text'} inputMode={isTeacher ? 'email' : 'numeric'} autoComplete="username" required value={id}
+              onChange={(e) => setId(isTeacher ? e.target.value : e.target.value.replace(/\D/g, '').slice(0, 12))}
+              className="input" placeholder={isTeacher ? 'teacher@deped.gov.ph' : '123456789012'} />
+          </Field>
+          <Field label="Password">
+            <div className="relative">
+              <input type={show ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="input pr-12" placeholder="••••••••" />
+              <button type="button" onClick={() => setShow(!show)} aria-label="Ipakita ang password" className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-ink-mute">{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+            </div>
+          </Field>
+          <button type="submit" disabled={loading} className="btn-primary w-full min-h-[50px] text-base">
+            {loading ? <Spinner /> : 'Sign in'}
           </button>
         </form>
 
-        <div className="mt-6 text-center text-sm text-gray-600 space-y-3">
+        <div className="pt-2 border-t border-line text-sm text-ink-soft space-y-2 text-center">
           {!isTeacher ? (
             <>
-              <p>Wala pang account? <button onClick={onGoToRegister} className="text-blue-600 font-bold hover:underline">Mag-register dito</button></p>
-              <p><button onClick={onGoToForgotPassword} className="text-orange-600 font-bold hover:underline flex items-center justify-center gap-1"><KeyRound size={14}/> Nakalimutan ang Password?</button></p>
+              <p>Wala pang account? <button onClick={onGoToRegister} className="font-bold text-primary">Mag-register</button></p>
+              <button onClick={onGoToForgotPassword} className="inline-flex items-center gap-1 font-semibold text-amber-700"><KeyRound size={14} /> Nakalimutan ang password?</button>
             </>
           ) : (
-            <p>Bagong Teacher? <button onClick={onGoToTeacherRegister} className="text-blue-600 font-bold hover:underline">Mag-register dito</button></p>
+            <p>Bagong teacher? <button onClick={onGoToTeacherRegister} className="font-bold text-primary">Mag-register</button></p>
           )}
         </div>
       </div>
-    </div>
+    </AuthLayout>
   )
 }

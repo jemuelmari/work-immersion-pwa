@@ -9,8 +9,20 @@ export default defineConfig({
       registerType: 'autoUpdate',
       devOptions: { enabled: false },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'], 
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // Huwag ibigay ang index.html kapag binubuksan ang PDF/Word templates
+        navigateFallbackDenylist: [/^\/templates\//],
         runtimeCaching: [
+          {
+            // Forms and templates (PDF, Word, CS Form 48): naka-save pagkabukas para magamit offline
+            urlPattern: ({ url }) => url.pathname.startsWith('/templates/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'wi-templates',
+              expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [200] }
+            }
+          },
           {
             // Supabase database reads lang (hindi auth, hindi storage). Para may makita kahit offline.
             urlPattern: ({ url, request }) =>
@@ -44,7 +56,7 @@ export default defineConfig({
         name: 'Work Immersion App',
         short_name: 'WI App',
         description: 'Offline-first Work Immersion Tracker',
-        theme_color: '#2563EB',
+        theme_color: '#0F5E54',
         background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',
